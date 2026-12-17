@@ -1,0 +1,12 @@
+.git
+.github
+.devcontainer
+attached_assets
+coverage
+dist
+docs
+lab
+node_modules
+tests
+*.md
+!.dockerignore

@@ -1,0 +1,113 @@
+name: Build and publish container image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - sws.toml
+      - .dockerignore
+      - .github/workflows/docker.yml
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out image configuration
+        uses: actions/checkout@v6
+
+      - name: Find latest upstream commit
+        id: upstream
+        run: |
+          sha="$(git ls-remote https://github.com/rebelias/Hearwell.git refs/heads/main | cut -f1)"
+          test -n "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Restore last published upstream revision
+        id: revision-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .upstream-revision
+          key: hearwell-upstream-${{ steps.upstream.outputs.sha }}
+          restore-keys: hearwell-upstream-
+
+      - name: Skip unchanged upstream revision
+        id: check
+        if: github.event_name == 'schedule'
+        run: |
+          if [ -f .upstream-revision/sha ] && [ "$(cat .upstream-revision/sha)" = "${{ steps.upstream.outputs.sha }}" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Upstream has not changed."
+          fi
+
+      - name: Check out upstream source
+        if: steps.check.outputs.skip != 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: rebelias/Hearwell
+          ref: ${{ steps.upstream.outputs.sha }}
+          path: upstream
+          persist-credentials: false
+
+      - name: Include build context exclusions
+        if: steps.check.outputs.skip != 'true'
+        run: cp .dockerignore sws.toml upstream/
+
+      - name: Set up QEMU
+        if: steps.check.outputs.skip != 'true'
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        if: steps.check.outputs.skip != 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: steps.check.outputs.skip != 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate image tags and labels
+        if: steps.check.outputs.skip != 'true'
+        id: metadata
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/hearwell
+          tags: |
+            type=raw,value=latest
+            type=raw,value=sha-${{ steps.upstream.outputs.sha }}
+          labels: |
+            org.opencontainers.image.revision=${{ steps.upstream.outputs.sha }}
+
+      - name: Build and publish multi-architecture image
+        if: steps.check.outputs.skip != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./upstream
+          file: ./Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.metadata.outputs.tags }}
+          labels: ${{ steps.metadata.outputs.labels }}
+
+      - name: Remember published upstream revision
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          mkdir -p .upstream-revision
+          echo "${{ steps.upstream.outputs.sha }}" > .upstream-revision/sha
+
+      - name: Cache published upstream revision
+        if: steps.check.outputs.skip != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .upstream-revision
+          key: hearwell-upstream-${{ steps.upstream.outputs.sha }}

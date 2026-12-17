@@ -1,0 +1,12 @@
+[general]
+host = "0.0.0.0"
+port = 8080
+root = "/public"
+log-level = "info"
+redirect-trailing-slash = false
+
+[advanced]
+[[advanced.redirects]]
+source = "/{*}/"
+destination = "/$1"
+kind = 301

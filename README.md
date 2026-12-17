@@ -83,6 +83,18 @@ npm start          # serve the build
 
 The build prerenders each route so that search engines and AI agents that do not run JavaScript see real content, and it fails if a page loses its heading, title or text.
 
+## Docker
+
+The rootless `scratch` image uses the Rust-based Static Web Server and serves the site on port 8080:
+
+```bash
+docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+  -p 8080:8080 ghcr.io/gravelfreeman/hearwell:latest
+```
+
+It runs as UID/GID 65534. GitHub Actions checks upstream `main` every 15 minutes and publishes a new image when its commit changes. Tags are `latest` and `sha-<upstream-commit>`.
+Prerendered pages get extensionless aliases automatically, so new upstream pages need no route-list changes.
+
 ## Tests
 
 ```bash
